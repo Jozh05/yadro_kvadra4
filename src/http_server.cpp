@@ -17,6 +17,11 @@ HttpServer::HttpServer(std::uint16_t port, ContentProvider content_provider)
 void HttpServer::run(const std::atomic_bool& stop_requested) const {
     httplib::Server server;
 
+    server.set_read_timeout(std::chrono::seconds(5));
+    server.set_write_timeout(std::chrono::seconds(5));
+    server.set_keep_alive_timeout(2);
+    server.set_keep_alive_max_count(1);
+
     server.Get("/media_files", [&](const httplib::Request&, httplib::Response& response) {
         response.status = 200;
         response.set_content(
