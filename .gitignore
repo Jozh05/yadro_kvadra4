@@ -1,4 +1,5 @@
 /build/
+/build-http/
 /.cache/
 *.o
 *.tmp.*

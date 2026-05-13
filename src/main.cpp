@@ -2,11 +2,17 @@
 #include "media_files_monitor/json_writer.hpp"
 #include "media_files_monitor/media_scanner.hpp"
 
+#if ENABLE_HTTP
+#include "media_files_monitor/http_server.hpp"
+#endif
+
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <exception>
 #include <iostream>
+#include <mutex>
+#include <stop_token>
 #include <string>
 #include <thread>
 
@@ -23,12 +29,17 @@ void install_signal_handlers() {
     std::signal(SIGTERM, handle_signal);
 }
 
-[[nodiscard]] bool sleep_until_next_scan(std::chrono::seconds interval) {
+[[nodiscard]] bool stop_was_requested(std::stop_token stop_token = {}) {
+    return g_stop_requested.load() || stop_token.stop_requested();
+}
+
+[[nodiscard]] bool sleep_until_next_scan(std::chrono::seconds interval,
+                                         std::stop_token stop_token = {}) {
     constexpr std::chrono::seconds kSleepSlice{1};
     std::chrono::seconds elapsed{0};
 
     while (elapsed < interval) {
-        if (g_stop_requested.load()) {
+        if (stop_was_requested(stop_token)) {
             return false;
         }
 
@@ -38,7 +49,7 @@ void install_signal_handlers() {
         elapsed += pause;
     }
 
-    return !g_stop_requested.load();
+    return !stop_was_requested(stop_token);
 }
 
 std::string scan_to_json(const media_files_monitor::MediaScanner& scanner) {
@@ -66,6 +77,44 @@ int run_file_mode(const media_files_monitor::AppConfig& config) {
     return 0;
 }
 
+#if ENABLE_HTTP
+int run_http_mode(const media_files_monitor::AppConfig& config) {
+    const media_files_monitor::MediaScanner scanner(config.scan_root);
+    std::mutex latest_json_mutex;
+    std::string latest_json = scan_to_json(scanner);
+
+    std::jthread scan_thread([&](std::stop_token stop_token) {
+        while (!stop_was_requested(stop_token)) {
+            if (!sleep_until_next_scan(config.interval, stop_token)) {
+                break;
+            }
+
+            std::string refreshed_json = scan_to_json(scanner);
+            {
+                std::scoped_lock lock(latest_json_mutex);
+                latest_json = std::move(refreshed_json);
+            }
+
+            std::cerr << "Refreshed in-memory media index from " << scanner.root() << '\n';
+        }
+    });
+
+    try {
+        media_files_monitor::HttpServer server(config.http_port, [&]() {
+            std::scoped_lock lock(latest_json_mutex);
+            return latest_json;
+        });
+        server.run(g_stop_requested);
+    } catch (...) {
+        scan_thread.request_stop();
+        throw;
+    }
+
+    scan_thread.request_stop();
+    return 0;
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -78,7 +127,15 @@ int main(int argc, char* argv[]) {
     }
 
     try {
-        return run_file_mode(*parse_result.config);
+        const auto& config = *parse_result.config;
+
+#if ENABLE_HTTP
+        if (config.http_mode) {
+            return run_http_mode(config);
+        }
+#endif
+
+        return run_file_mode(config);
     } catch (const std::exception& error) {
         std::cerr << "Fatal error: " << error.what() << '\n';
         return 1;
