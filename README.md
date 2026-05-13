@@ -1,7 +1,8 @@
 # media_files_monitor
 
-Минимальная версия утилиты: приложение рекурсивно сканирует домашний каталог,
-находит мультимедийные файлы и печатает JSON-индекс в stdout.
+`media_files_monitor` — консольное приложение под Linux на C++20,
+которое периодически сканирует каталог и записывает JSON-индекс
+мультимедийных файлов в `$HOME/.media_files`.
 
 ## Сборка
 
@@ -14,4 +15,18 @@ cmake --build build -j
 
 ```bash
 ./build/media_files_monitor
+```
+
+Однократный проход:
+
+```bash
+./build/media_files_monitor --once
+```
+
+Сканирование другого каталога и интервал в секундах:
+
+```bash
+./build/media_files_monitor \
+  --dir "$HOME/Media" \
+  --interval 10
 ```

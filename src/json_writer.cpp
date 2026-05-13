@@ -1,8 +1,12 @@
 #include "media_files_monitor/json_writer.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <stdexcept>
 #include <string_view>
+#include <unistd.h>
 
 namespace media_files_monitor {
 namespace {
@@ -65,6 +69,29 @@ std::string to_json(const MediaCatalog& catalog) {
     append_array(out, "images", catalog.images, false);
     out << "}\n";
     return out.str();
+}
+
+void write_text_file_atomically(const std::filesystem::path& path, const std::string& content) {
+    const auto temp_path = path.string() + ".tmp." + std::to_string(::getpid());
+
+    {
+        std::ofstream output(temp_path, std::ios::binary | std::ios::trunc);
+        if (!output) {
+            throw std::runtime_error("Cannot open temporary file for writing: " + temp_path);
+        }
+        output << content;
+        output.flush();
+        if (!output) {
+            throw std::runtime_error("Cannot write temporary JSON file: " + temp_path);
+        }
+    }
+
+    std::error_code ec;
+    std::filesystem::rename(temp_path, path, ec);
+    if (ec) {
+        std::filesystem::remove(temp_path);
+        throw std::runtime_error("Cannot replace output file " + path.string() + ": " + ec.message());
+    }
 }
 
 }  // namespace media_files_monitor
