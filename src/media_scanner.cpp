@@ -42,12 +42,6 @@ std::string relative_display_path(const std::filesystem::path& file,
     return file.filename().generic_string();
 }
 
-void sort_catalog(MediaCatalog& catalog) {
-    std::ranges::sort(catalog.audio);
-    std::ranges::sort(catalog.video);
-    std::ranges::sort(catalog.images);
-}
-
 }  // namespace
 
 MediaScanner::MediaScanner(std::filesystem::path root)
@@ -95,7 +89,6 @@ MediaCatalog MediaScanner::scan() const {
         }
     }
 
-    sort_catalog(catalog);
     return catalog;
 }
 
